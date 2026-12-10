@@ -1,3 +1,5 @@
+
+
 name: build
 on: workflow_dispatch
 
@@ -28,6 +30,13 @@ jobs:
         run: printf '%s' "$KEYS" > API_KEYS
         env:
           KEYS: ${{ secrets.API_KEYS }}
+
+      - name: Write keystore
+        run: |
+          mkdir -p TMessagesProj/config
+          echo "$KS" | base64 -d > TMessagesProj/config/exteraGram.jks
+        env:
+          KS: ${{ secrets.KEYSTORE }}
 
       - name: Build
         run: bash gradlew assembleAfatRelease --stacktrace
