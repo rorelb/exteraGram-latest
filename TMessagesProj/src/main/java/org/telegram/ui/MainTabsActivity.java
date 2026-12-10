@@ -47,8 +47,9 @@ import com.exteragram.messenger.utils.ui.tabs.TabsVisibilityAnimator;
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
-import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.ContactsController;
+import org.telegram.messenger.BuildConfig;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.LocaleController;
@@ -305,6 +306,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 viewPager != null ? viewPager.getPositionVisibility(0) : 1);
     }
 
+    /** The fade over the content behind the tabs; a menu's item lifted out of the content passes under it too. */
+    private static class FadeView extends View implements ItemOptions.ScrimOverlay {
+        FadeView(Context context) {
+            super(context);
+        }
+    }
+
     private boolean tabletLayout;
     public void updateLayout() {
 //        if (tabletLayout == AndroidUtilities.isTablet()) return;
@@ -358,16 +366,17 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private void checkContactsTabBadge() {
-        if (tabsView != null && tabs[INDEX_CONTACTS] != null) {
-            final boolean hasPermission = Build.VERSION.SDK_INT >= 23 && ContactsController.hasContactsPermission();
-            if (hasPermission) {
-                MessagesController.getGlobalNotificationsSettings().edit().putBoolean("askAboutContacts2", true).apply();
-            }
-            if (Build.VERSION.SDK_INT >= 23 && UserConfig.getInstance(currentAccount).syncContacts && !hasPermission && MessagesController.getGlobalNotificationsSettings().getBoolean("askAboutContacts2", true)) {
-                tabs[INDEX_CONTACTS].setCounter("!", true, true);
-            } else {
-                tabs[INDEX_CONTACTS].setCounter(null, true, true);
-            }
+        if (tabsView == null || tabs[INDEX_CONTACTS] == null) {
+            return;
+        }
+        final boolean hasPermission = ContactsController.hasContactsPermission();
+        if (hasPermission) {
+            MessagesController.getGlobalNotificationsSettings().edit().putBoolean("askAboutContacts2", true).apply();
+        }
+        if (UserConfig.getInstance(currentAccount).syncContacts && !hasPermission && MessagesController.getGlobalNotificationsSettings().getBoolean("askAboutContacts2", true)) {
+            tabs[INDEX_CONTACTS].setCounter("!", true, true);
+        } else {
+            tabs[INDEX_CONTACTS].setCounter(null, true, true);
         }
     }
 
@@ -543,7 +552,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         BlurredBackgroundDrawableViewFactory iBlur3FactoryFade = new BlurredBackgroundDrawableViewFactory(iBlur3SourceColor);
         iBlur3FactoryFade.setSourceRootView(viewPositionWatcher, contentView);
 
-        fadeView = new View(context);
+        fadeView = new FadeView(context);
         BlurredBackgroundWithFadeDrawable fadeDrawable = new BlurredBackgroundWithFadeDrawable(iBlur3FactoryFade.create(fadeView, null));
         fadeDrawable.setFadeHeight(dp(60), true);
         fadeView.setBackground(fadeDrawable);
@@ -660,143 +669,173 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                     dialogsActivity.switchToFilter(filterId);
                 });
             }
-            options.addGap();
+            folderItem.setEmojiCacheType(folder.title_noanimate ? AnimatedEmojiDrawable.CACHE_TYPE_NOANIMATE_FOLDER : AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES);
+            final int color = getMessagesController().folderTags ? folder.color : -1;
+            folderItem.setTextAndIcon(title, 0, new FolderDrawable(getContext(), R.drawable.msg_folders, color));
+            folderItem.getTextView().setEmojiColor(getThemedColor(Theme.key_featuredStickers_addButton));
+            folderItem.setMinimumWidth(160);
+            folderItem.setOnClickListener(e -> {
+                o.dismiss();
+                openFolder(folder.id);
+            });
+            o.addView(folderItem, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         }
+//        o.setBlur(true);
+        o.translate(-dp(8), -dp(4));
+        o.setMaxHeight(dp(400));
+        final ShapeDrawable bg = Theme.createRoundRectDrawable(dp(28), getThemedColor(Theme.key_windowBackgroundWhite));
+        bg.getPaint().setShadowLayer(dp(6), 0, dp(1), Theme.multAlpha(0xFF000000, 0.15f));
+        o.setScrimViewBackground(bg);
+        o.setGravity(Gravity.LEFT);
+        o.show();
 
-        options.add(R.drawable.msg_saved, LocaleController.getString(R.string.SavedMessages), () -> {
-            options.dismiss();
-            Bundle args = new Bundle();
-            args.putLong("user_id", getUserConfig().getClientUserId());
-            if (getMessagesController().checkCanOpenChat(args, this)) {
-                presentFragment(new ChatActivity(args));
-            }
-        });
-
-        options.addIf(hasArchivedChats, R.drawable.msg_archive, LocaleController.getString(R.string.ArchivedChats), () -> {
-            options.dismiss();
-            Bundle args = new Bundle();
-            args.putInt("folderId", 1);
-            presentFragment(new DialogsActivity(args));
-        });
-
-        options
-                .setGravity(Gravity.NO_GRAVITY)
-                .translate(0, -dp(4))
-                .setScrimViewBackground(MainTabsUiHelper.createMainTabsScrimBackground(resourceProvider, false))
-                .setDismissOnMoveOutside(true)
-                .show();
         return true;
     }
 
-    private static int getIcon(MessagesController.DialogFilter filter) {
-        int icon;
-        if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == (MessagesController.DIALOG_FILTER_FLAG_CONTACTS | MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS)) {
-            icon = R.drawable.msg_openprofile;
-        } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_EXCLUDE_READ) != 0 && (filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) {
-            icon = R.drawable.msg_markunread;
-        } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_CHANNELS) {
-            icon = R.drawable.msg_channel;
-        } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_GROUPS) {
-            icon = R.drawable.msg_groups;
-        } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_CONTACTS) {
-            icon = R.drawable.msg_contacts;
-        } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_BOTS) {
-            icon = R.drawable.msg_bots;
-        } else {
-            icon = R.drawable.msg_folders;
+    private boolean hasUnmutedUnreadDialogs(MessagesController.DialogFilter folder) {
+        final MessagesController messagesController = getMessagesController();
+        final ArrayList<TLRPC.Dialog> dialogs = folder.isDefault()
+                ? messagesController.getDialogs(0)
+                : messagesController.getAllDialogs();
+        for (int i = 0; i < dialogs.size(); i++) {
+            final TLRPC.Dialog dialog = dialogs.get(i);
+            if (!folder.isDefault()) {
+                long dialogId = dialog.id;
+                if (DialogObject.isEncryptedDialog(dialogId)) {
+                    final TLRPC.EncryptedChat encryptedChat = messagesController.getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
+                    if (encryptedChat != null) {
+                        dialogId = encryptedChat.user_id;
+                    }
+                }
+                if (!folder.includesDialog(getAccountInstance(), dialogId, dialog)) {
+                    continue;
+                }
+            }
+            if ((messagesController.getDialogUnreadCount(dialog) > 0 || dialog.unread_mark)
+                    && !messagesController.isDialogMuted(dialog.id, 0)) {
+                return true;
+            }
         }
-        return icon;
+        return false;
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private void openSettingsTabOptions(View v) {
-        ItemOptions io = ItemOptions.makeOptions(this, v, true);
+    private class FolderCounterSpan extends ReplacementSpan {
 
-        final BaseFragment fragment = LaunchActivity.getSafeLastFragment();
-        BaseFragment pluginContextFragment = fragment != null ? fragment : this;
+        private static final float HEIGHT_DP = 17.333f;
+        private final String count;
+        private final boolean hasUnmutedUnreadDialogs;
+        private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float counterWidth;
 
-        var mainMenuContext = MainMenuHelper.createMenuContext(currentAccount, this,
-                () -> {
-                    Bundle args = new Bundle();
-                    args.putInt("folderId", 1);
-                    presentFragment(new DialogsActivity(args));
-                },
-                MainMenuHelper.createPluginContextData(currentAccount, pluginContextFragment)
-        );
-
-        final boolean isCurrentThemeDark = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
-        io.add(
-                isCurrentThemeDark ? R.drawable.menu_day_mode_24 : R.drawable.menu_night_mode_24,
-                getString(isCurrentThemeDark ? R.string.SwitchThemeToDay : R.string.SwitchThemeToNight),
-                () -> {
-                    if (DialogsActivity.switchingTheme) {
-                        return;
-                    }
-                    DialogsActivity.switchingTheme = true;
-
-                    SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE);
-                    String dayThemeName = preferences.getString("lastDayTheme", "Blue");
-                    if (Theme.getTheme(dayThemeName) == null || Theme.getTheme(dayThemeName).isDark()) {
-                        dayThemeName = "Blue";
-                    }
-                    String nightThemeName = preferences.getString("lastDarkTheme", "Dark Blue");
-                    if (Theme.getTheme(nightThemeName) == null || !Theme.getTheme(nightThemeName).isDark()) {
-                        nightThemeName = "Dark Blue";
-                    }
-
-                    Theme.ThemeInfo themeInfo = Theme.getActiveTheme();
-                    if (dayThemeName.equals(nightThemeName)) {
-                        if (themeInfo.isDark() || dayThemeName.equals("Dark Blue") || dayThemeName.equals("Night")) {
-                            dayThemeName = "Blue";
-                        } else {
-                            nightThemeName = "Dark Blue";
-                        }
-                    }
-
-                    boolean toDark;
-                    if (toDark = dayThemeName.equals(themeInfo.getKey())) {
-                        themeInfo = Theme.getTheme(nightThemeName);
-                    } else {
-                        themeInfo = Theme.getTheme(dayThemeName);
-                    }
-
-                    switchTheme(v, themeInfo, toDark);
-
-                    Theme.turnOffAutoNight(BulletinFactory.of(this), () -> {
-                        presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_NIGHT));
-                    });
-                });
-        io.addGap();
-
-        MainMenuHelper.addConfiguredItemOptions(io, mainMenuContext, id ->
-                id == MainMenuItem.SETTINGS.getId()
-                        || id == MainMenuItem.PROFILE.getId()
-                        || id == MainMenuItem.ARCHIVE.getId()
-                        || id == MainMenuItem.SAVED.getId()
-                        || ExteraConfig.getShowFeedTab() && id == MainMenuItem.FEED.getId()
-        );
-
-        if (ApplicationLoader.applicationLoaderInstance != null) {
-            ApplicationLoader.applicationLoaderInstance.addItemOptions(io);
+        FolderCounterSpan(int count, boolean hasUnmutedUnreadDialogs) {
+            this.count = String.valueOf(count);
+            this.hasUnmutedUnreadDialogs = hasUnmutedUnreadDialogs;
+            textPaint.setTextSize(AndroidUtilities.dpf2(11));
+            textPaint.setTypeface(AndroidUtilities.bold());
+            counterWidth = Math.max(dp(HEIGHT_DP - 10), textPaint.measureText(this.count)) + dp(10);
         }
 
-        final boolean proxyVisible = !SharedConfig.proxyList.isEmpty();
-        if (proxyVisible) {
-            io.addGap();
+        @Override
+        public int getSize(@NonNull Paint paint, CharSequence text, int start, int end, @Nullable Paint.FontMetricsInt fm) {
+            return (int) Math.ceil(dp(5) + counterWidth);
+        }
 
-            if (proxyDrawable == null) {
-                proxyDrawable = new ProxyDrawable(getContext());
+        @Override
+        public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, @NonNull Paint paint) {
+            final float left = x + dp(5);
+            final float centerY = (top + bottom) / 2f + dp(1);
+            final float halfHeight = dp(HEIGHT_DP) / 2f;
+            backgroundPaint.setColor(getThemedColor(
+                hasUnmutedUnreadDialogs ?
+                    Theme.key_featuredStickers_addButton :
+                    Theme.key_chats_tabUnreadUnactiveBackground
+            ));
+            textPaint.setColor(getThemedColor(Theme.key_actionBarDefault));
+            AndroidUtilities.rectTmp.set(left, centerY - halfHeight, left + counterWidth, centerY + halfHeight);
+            canvas.drawRoundRect(AndroidUtilities.rectTmp, halfHeight, halfHeight, backgroundPaint);
+            final Paint.FontMetrics fontMetrics = textPaint.getFontMetrics();
+            final float baseline = centerY - (fontMetrics.ascent + fontMetrics.descent) / 2f;
+            canvas.drawText(count, left + (counterWidth - textPaint.measureText(count)) / 2f, baseline, textPaint);
+        }
+    }
+
+    private void openFolder(int folderId) {
+        if (viewPager.getCurrentPosition() == POSITION_CHATS && dialogsActivity != null) {
+            dialogsActivity.scrollToFolder(folderId);
+        } else {
+            if (dialogsActivity == null) {
+                prepareDialogsActivity(null);
             }
+            pendingFolderId = folderId;
+            selectTab(POSITION_CHATS, true);
+            viewPager.scrollToPosition(POSITION_CHATS);
+        }
+    }
 
-            proxyMenuSubItem = new ActionBarMenuSubItem(getContext(), false, false, resourceProvider);
-            proxyMenuSubItem.setTextAndIcon(getString(R.string.MenuProxyTitle), 0, proxyDrawable);
-            proxyMenuSubItem.setOnClickListener(v2 -> {
-                io.dismiss();
-                presentFragment(new ProxyListActivity());
+    public boolean openAccountSelector(View button) {
+        final ArrayList<Integer> accountNumbers = new ArrayList<>();
+
+        accountNumbers.clear();
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (UserConfig.getInstance(a).isClientActivated()) {
+                accountNumbers.add(a);
+            }
+        }
+        Collections.sort(accountNumbers, (o1, o2) -> {
+            long l1 = UserConfig.getInstance(o1).loginTime;
+            long l2 = UserConfig.getInstance(o2).loginTime;
+            if (l1 > l2) {
+                return 1;
+            } else if (l1 < l2) {
+                return -1;
+            }
+            return 0;
+        });
+
+        ItemOptions o = ItemOptions.makeOptions(this, button);
+        if (UserConfig.getActivatedAccountsCount() < UserConfig.MAX_ACCOUNT_COUNT) {
+            o.add(R.drawable.msg_addbot, getString(R.string.AddAccount), () -> {
+                int freeAccounts = 0;
+                Integer availableAccount = null;
+                for (int a = UserConfig.MAX_ACCOUNT_COUNT - 1; a >= 0; a--) {
+                    if (!UserConfig.getInstance(a).isClientActivated()) {
+                        freeAccounts++;
+                        if (availableAccount == null) {
+                            availableAccount = a;
+                        }
+                    }
+                }
+                if (!UserConfig.hasPremiumOnAccounts()) {
+                    freeAccounts -= (UserConfig.MAX_ACCOUNT_COUNT - UserConfig.MAX_ACCOUNT_DEFAULT_COUNT);
+                }
+                if (freeAccounts > 0 && availableAccount != null) {
+                    presentFragment(new LoginActivity(availableAccount));
+                } else if (!UserConfig.hasPremiumOnAccounts()) {
+                    showDialog(new LimitReachedBottomSheet(this, getContext(), TYPE_ACCOUNTS, currentAccount, null));
+                }
             });
+        }
 
-            updateProxyButton(false, false);
-            io.addView(proxyMenuSubItem);
+        if (BuildConfig.DEBUG_PRIVATE_VERSION) {
+            o.add(R.drawable.menu_download_round, "Dump Canvas", () -> AndroidUtilities.runOnUIThread(this::dumpCanvas, 1000));
+            o.add(R.drawable.menu_feature_paid, "Test", () -> presentFragment(new NestedRecyclerCoordinatorTestActivity()));
+        }
+
+        if (accountNumbers.size() > 0) {
+            if (o.getItemsCount() > 0) o.addGap();
+            for (int acc : accountNumbers) {
+                final int account = acc;
+                final View btn = accountView(acc, currentAccount == acc);
+                btn.setOnClickListener(v -> {
+                    if (currentAccount == account) return;
+                    o.dismiss();
+                    if (LaunchActivity.instance != null) {
+                        LaunchActivity.instance.switchToAccount(account, true);
+                    }
+                });
+                o.addView(btn, LayoutHelper.createLinear(230, 48));
+            }
         }
 
         io.setGravity(Gravity.CENTER_HORIZONTAL)
@@ -1075,11 +1114,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         }
 
-        default void onParentBecomeFullyVisible() {
-
-        }
-
-        default void updateMainTabsVisibility() {
+        default void onParentTabAppear() {
 
         }
 

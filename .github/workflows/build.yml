@@ -1,0 +1,38 @@
+name: build
+on: workflow_dispatch
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install SDK and NDK
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | $SDK --licenses > /dev/null || true
+          $SDK "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865"
+
+      - name: Write API_KEYS
+        run: printf '%s' "$KEYS" > API_KEYS
+        env:
+          KEYS: ${{ secrets.API_KEYS }}
+
+      - name: Build
+        run: bash gradlew assembleAfatRelease --stacktrace
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: apk
+          path: "**/build/outputs/apk/**/*.apk"
