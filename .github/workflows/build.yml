@@ -39,7 +39,8 @@ jobs:
           KS: ${{ secrets.KEYSTORE }}
 
       - name: Build
-        run: bash gradlew assembleAfatRelease --stacktrace
+        run: bash gradlew :TMessagesProj:assembleFullAfatRelease --stacktrace
+        
 
       - uses: actions/upload-artifact@v5
         with:
