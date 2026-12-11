@@ -1491,6 +1491,28 @@ public class ChatActivity extends BaseFragment implements
     public final static int OPTION_STOP_LIVE_LOCATION = 118;
     public final static int OPTION_GIFT_ONCHAIN_OFFER_DECLINE = 119;
 
+    public final static int OPTION_SAVE_MESSAGE = 200;
+    private final static int OPTION_REPEAT = 201;
+    private final static int OPTION_CLEAR_FROM_CACHE = 202;
+    public final static int OPTION_COPY_PHOTO = 203;
+    private final static int OPTION_DETAILS = 204;
+    private final static int OPTION_HISTORY = 205;
+    public final static int OPTION_GENERATE = 206;
+    private final static int OPTION_IMPORT_SETTINGS = 207;
+    private final static int OPTION_PLUGINS_ITEMS = 208;
+    private final static int OPTION_GO_TO_POST = 209;
+
+    private final Client client = new Client.Builder().build();
+
+    public Client getClient() {
+        return client;
+    }
+
+    private ActionBarMenuItem.Item pluginsMenuItem;
+    private PluginsMenuWrapper pluginsMenuWrapper;
+    private MenuContextBuilder chatMenuContextData;
+    private List<MenuItemRecord> pluginsContextMenuItems;
+
     private final static int[] allowedNotificationsDuringChatListAnimations = new int[]{
             NotificationCenter.messagesRead,
             NotificationCenter.threadMessagesRead,
@@ -3446,7 +3468,7 @@ public class ChatActivity extends BaseFragment implements
 
 
         agentBotChat = dialog_id > 0 && AppGlobalConfig.getInstance(currentAccount).agentBotIds.contains(dialog_id);
-        themeDelegate = parentThemeDelegate != null ? parentThemeDelegate : new ThemeDelegate();
+        themeDelegate = parentThemeDelegate != null ? parentThemeDelegate : new ThemeDelegate(this);
         if (themeDelegate.isThemeChangeAvailable(false)) {
             observersGroup.addGlobal(NotificationCenter.needSetDayNightTheme);
         }
@@ -3674,6 +3696,21 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onFragmentDestroy() {
         TranscribeButton.stopLocal(dialog_id); // [DICTATION] on-device transcriptions of this chat's voice messages
+        if (swipeActionsHelper != null) {
+            swipeActionsHelper.detach();
+        }
+        AndroidUtilities.cancelRunOnUIThread(loadNextNewerFeedPage);
+        AndroidUtilities.cancelRunOnUIThread(retryFailedFeedLoad);
+        AndroidUtilities.cancelRunOnUIThread(checkSavedMessagesTagHintRunnable);
+        AndroidUtilities.cancelRunOnUIThread(checkBotMessageHintRunnable);
+        AndroidUtilities.cancelRunOnUIThread(checkConversionDateTimeToastRunnable);
+        if (feedIntegration != null) {
+            feedIntegration.destroy();
+        }
+        if (viewPositionWatcher != null) {
+            viewPositionWatcher.shutdown();
+            viewPositionWatcher = null;
+        }
         super.onFragmentDestroy();
         if (messageMetricsView != null) {
             messageMetricsView.finish();
@@ -24178,7 +24215,10 @@ public class ChatActivity extends BaseFragment implements
             waitingForLoad.add(lastLoadIndex);
             getMessagesController().loadMessages(dialog_id, mergeDialogId, false, 50, 0, 0, load_type == 2 && !cacheEndReached[0], minDate[0], classGuid, 0, 0, chatMode, threadMessageId, replyMaxReadId, lastLoadIndex++, isTopic);
         }
-        checkScrollForLoad(false);
+        if (!feedLoadFailed) {
+            checkScrollForLoad(false);
+        }
+        handleFeedLoadResult(feedLoadFailed);
 
         if (postponedScroll && !fakePostponedScroll) {
             if (!universalNotify && chatAdapter != null) {
@@ -33732,6 +33772,15 @@ public class ChatActivity extends BaseFragment implements
         if (currentChat != null && (!ChatObject.canSendMessages(currentChat))) {
             allowChatActions = false;
         }
+
+        var contextData = MenuContextBuilder.from(ChatActivity.this)
+                .withChat(currentChat)
+                .withUser(currentUser)
+                .withDialogId(dialog_id)
+                .withMessage(message)
+                .withGroupedMessage(groupedMessages)
+                .build();
+        pluginsContextMenuItems = PluginsController.getInstance().getMenuItemsForLocation(PluginsConstants.MenuItemTypes.MESSAGE_CONTEXT_MENU, contextData);
 
         // an on-chain offer's card has its Decline in this menu: a long press opens it too, not the selection mode
         final boolean onchainOfferCard = message.messageOwner != null && message.messageOwner.action instanceof TLRPC.TL_messageActionStarGiftOnchainOffer;
@@ -49973,6 +50022,16 @@ public class ChatActivity extends BaseFragment implements
                         options.add(OPTION_DELETE_STICKER_FROM_FAVORITES);
                         icons.add(R.drawable.msg_unfave);
                     }
+                    if (ChatUtils.getInstance().canSaveSticker(selectedObject)) {
+                        items.add(LocaleController.getString(R.string.SaveToGallery));
+                        options.add(OPTION_SAVE_TO_GALLERY);
+                        icons.add(R.drawable.msg_gallery);
+                    }
+                }
+                if (canOpenInExternalApp) {
+                    items.add(LocaleController.getString(R.string.OpenInExternalApp));
+                    options.add(OPTION_OPEN_IN_EXTERNAL_APP);
+                    icons.add(R.drawable.msg_openin);
                 }
 
                 if (selectedObject.messageOwner != null && selectedObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGiftOnchainOffer) {

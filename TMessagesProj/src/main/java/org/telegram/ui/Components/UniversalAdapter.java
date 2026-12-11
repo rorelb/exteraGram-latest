@@ -812,7 +812,7 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
                 if (TextUtils.isEmpty(item.textValue)) {
                     checkCell.setTextAndCheck(item.text, item.checked, viewType == VIEW_TYPE_CHECK && divider);
                 } else {
-                    checkCell.setTextAndValueAndCheck(item.text, item.textValue.toString(), item.checked, item.multiline, viewType == VIEW_TYPE_CHECK && divider);
+                    checkCell.setTextAndValueAndCheck(item.text.toString(), item.textValue.toString(), item.checked, item.multiline, viewType == VIEW_TYPE_CHECK && divider);
                 }
                 checkCell.setEnabled(item.enabled, null);
                 if (item.iconResId != 0) {

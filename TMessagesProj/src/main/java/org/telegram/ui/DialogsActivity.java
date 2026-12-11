@@ -7379,9 +7379,31 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             blurredView.setVisibility(View.GONE);
             blurredView.setBackground(null);
         }
+        if (filterTabsView != null && viewPages != null && viewPages[0] != null && viewPages[0].dialogsAdapter != null) {
+            int dialogsType = viewPages[0].dialogsAdapter.getDialogsType();
+            if (dialogsType == DIALOGS_TYPE_FOLDER1 || dialogsType == DIALOGS_TYPE_FOLDER2) {
+                int stableId = filterTabsView.getCurrentTabStableId();
+                ArrayList<MessagesController.DialogFilter> dialogFilters = getMessagesController().getDialogFilters();
+                for (int i = 0; i < dialogFilters.size(); i++) {
+                    MessagesController.DialogFilter dialogFilter = dialogFilters.get(i);
+                    if (dialogFilter.localId == stableId) {
+                        viewPages[0].selectedType = i;
+                        getMessagesController().selectDialogFilter(dialogFilter, dialogsType == DIALOGS_TYPE_FOLDER1 ? 0 : 1);
+                        break;
+                    }
+                }
+            }
+        }
         if (viewPages != null) {
-            for (int a = 0; a < viewPages.length; a++) {
-                viewPages[a].dialogsAdapter.notifyDataSetChanged();
+            for (ViewPage viewPage : viewPages) {
+                viewPage.listView.cancelClickRunnables(true);
+                final ViewPage page = viewPage;
+                page.listView.post(() -> {
+                    if (isPaused || viewPages == null || page.getParent() == null || page.getVisibility() != View.VISIBLE) {
+                        return;
+                    }
+                    page.updateList(false);
+                });
             }
         }
         if (resortAfterTopicsPending) {
@@ -14216,22 +14238,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             });
         });
         io.addGap();
-        io.add(R.drawable.msg_contacts, getString(R.string.Contacts), () -> {
-            presentFragment(new ContactsActivity(null));
-        });
-        io.add(R.drawable.msg_calls, getString(R.string.Calls), () -> {
-            presentFragment(new CallLogActivity());
-        });
-        io.addGap();
-        io.add(R.drawable.outline_groups_24, getString(R.string.NewGroup), () -> {
-            Bundle args = new Bundle();
-            presentFragment(new GroupCreateActivity(args));
-        });
-        io.add(R.drawable.outline_saved_24, getString(R.string.SavedMessages), () -> {
-            Bundle args = new Bundle();
-            args.putLong("user_id", UserConfig.getInstance(currentAccount).getClientUserId());
-            presentFragment(new ChatActivity(args));
-        });
+        MainMenuHelper.addConfiguredItemOptions(io, mainMenuContext);
+
         if (ApplicationLoader.applicationLoaderInstance != null) {
             ApplicationLoader.applicationLoaderInstance.addItemOptions(io);
         }

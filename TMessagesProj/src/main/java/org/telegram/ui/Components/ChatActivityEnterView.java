@@ -1169,15 +1169,16 @@ public class ChatActivityEnterView extends FrameLayout implements
             int greyColor = getThemedColor(Theme.key_chat_messagePanelVoiceDelete);
             redDotPaint.setColor(dotColor);
             drawable.beginApplyLayerColors();
-            // [DICTATION] no red bin: the red recording dot cross-fades into a grey bin (see onDraw)
-            drawable.setLayerColor("Cup Red", greyColor);
-            drawable.setLayerColor("Box Red", greyColor);
-            drawable.setLayerColor("Cup Grey", greyColor);
-            drawable.setLayerColor("Box Grey", greyColor);
-            drawable.setLayerColor("Box_Grey 2", greyColor);
-            drawable.setLayerColor("Line 1", greyColor);
-            drawable.setLayerColor("Line 2", greyColor);
-            drawable.setLayerColor("Line 3", greyColor);
+            if (!Theme.isCurrentThemeMonet()) {
+                drawable.setLayerColor("Cup Red", greyColor);
+                drawable.setLayerColor("Box Red", greyColor);
+                drawable.setLayerColor("Cup Grey", greyColor);
+                drawable.setLayerColor("Box Grey", greyColor);
+                drawable.setLayerColor("Box_Grey 2", greyColor);
+                drawable.setLayerColor("Line 1", greyColor);
+                drawable.setLayerColor("Line 2", greyColor);
+                drawable.setLayerColor("Line 3", greyColor);
+            }
             drawable.setLayerColor("Line 1 Dup", background);
             drawable.setLayerColor("Line 2 Dup", background);
             drawable.setLayerColor("Line 3 Dup", background);
@@ -3850,13 +3851,13 @@ public class ChatActivityEnterView extends FrameLayout implements
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
                 final int height = Math.max(dp(48), getMeasuredHeight());
                 if (animatorInputFieldHeight.getFactor() > 0) {
-                    // [DICTATION] during an Enhance rebuild the field height runs on the rebuild's clock / curve
-                    if (animatorInputFieldHeight.getToFactor() != height) {
+                    final float toHeight = animatorInputFieldHeight.getToFactor();
+                    if (Math.abs(toHeight - height) > 1f) {
                         animatorInputFieldHeight.setDuration(getLineAnimationDuration(ChatListItemAnimator.DEFAULT_DURATION));
                         animatorInputFieldHeight.setStartDelay(0);
                         animatorInputFieldHeight.setInterpolator(getLineAnimationInterpolator(ChatListItemAnimator.DEFAULT_INTERPOLATOR));
+                        animatorInputFieldHeight.animateTo(height);
                     }
-                    animatorInputFieldHeight.animateTo(height);
                 } else {
                     animatorInputFieldHeight.forceFactor(height);
                 }
@@ -3893,7 +3894,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         frameLayout.setClipChildren(false);
         textFieldContainer.addView(frameLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM, 0, 0, DEFAULT_HEIGHT, 0));
 
-        emojiButton = new ChatActivityEnterViewAnimatedIconView(context) {
+        emojiButton = new ChatActivityEnterViewAnimatedIconView(context, 32, ChatInputIconUiHelper.getStaticIcons()) {
             @Override
             protected void onDraw(Canvas canvas) {
                 if (dictTrashShown()) { // [DICT-VOICE] the recording's own bin stays in the smiley's place (same glyph, same size)
@@ -3911,12 +3912,6 @@ public class ChatActivityEnterView extends FrameLayout implements
                     return;
                 }
                 super.onDraw(canvas);
-                if (getTag() != null && attachLayout != null && !emojiViewVisible && !isFormatMode() && !MediaDataController.getInstance(currentAccount).getUnreadStickerSets().isEmpty() && dotPaint != null) {
-                    int x = getWidth() / 2 + dp(4 + 5);
-                    int y = getHeight() / 2 - dp(13 - 5);
-                    canvas.drawCircle(x, y, dp(5), dotPaint);
-
-                }
             }
         };
         emojiButton.setContentDescription(getString(R.string.AccDescrEmojiButton));
@@ -4300,6 +4295,12 @@ public class ChatActivityEnterView extends FrameLayout implements
                         return true;
                     }
                 }
+                if (cameraChooserItemOptions != null && cameraChooserItemOptions.isShown()) {
+                    this.getParent().requestDisallowInterceptTouchEvent(true);
+                    cameraChooserItemOptions.dispatchCapturedTouchEvent(motionEvent);
+                    return false;
+                }
+
                 createRecordCircle();
                 if (motionEvent.getAction() == MotionEvent.ACTION_DOWN) {
                     if (recordCircle.isSendButtonVisible()) {
@@ -4787,11 +4788,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                     dictHoldIcon.setBounds(cx - h, cy - h, cx + h, cy + h);
                     dictHoldIcon.draw(canvas);
                 } else if (audioVideoButtonContainerForbidden) {
-                    tmpRectF.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
-                    tmpRectF.inset(dp(7.5f), dp(7.5f));
-                    Drawable d = getCurrentState() == State.VIDEO ? cameraOutline : micOutline;
-                    d.setBounds(tmpRectF);
-                    d.draw(canvas);
+                    drawAudioVideoOutline(canvas, getCurrentState() == State.VIDEO ? cameraOutline : micOutline, getMeasuredWidth(), getMeasuredHeight());
                 } else {
                     super.draw(canvas);
                 }
@@ -8833,7 +8830,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     private boolean shownAiButton;
     private void showAiButton(boolean show_) {
-        final boolean show = (show_ || richDraftActive) && parentFragment != null && !parentFragment.isSecretChat() && (dictation == null || !dictation.isActive()); // [DICTATION] the styles island replaces it
+        final boolean show = ExteraConfig.getTelegramAiEditor() && (show_ || richDraftActive) && parentFragment != null && !parentFragment.isSecretChat() && (dictation == null || !dictation.isActive()); // [DICTATION] the styles island replaces it
 
         if (shownAiButton == show) return;
         if (show) {
@@ -11409,6 +11406,18 @@ public class ChatActivityEnterView extends FrameLayout implements
         isRecordingStateChanged();
     }
 
+    private boolean offerRichDraftConversion() {
+        if (!richDraftActive || richDraftMessage == null || MessagesController.getInstance(currentAccount).richEditorAllowed()) {
+            return false;
+        }
+        RichEditor.openConversionSheet(getContext(), this::openRichEditorWithoutFormatting, () -> {
+            if (parentFragment != null) {
+                parentFragment.showDialog(new PremiumFeatureBottomSheet(parentFragment, PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR, true));
+            }
+        }, resourcesProvider);
+        return true;
+    }
+
     public boolean sendMessage() {
         if (dictation != null && dictation.isBusy()) {
             return false; // [DICTATION] Enhance / style in progress: never send the old text
@@ -11416,12 +11425,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (aiAlwaysIntercept()) {
             return true; // [AI-ALWAYS] rewritten first, sent automatically afterwards
         }
-        if (richDraftActive && !UserConfig.getInstance(currentAccount).isPremium()) {
-            RichEditor.openConversionSheet(getContext(), this::openRichEditorWithoutFormatting, () -> {
-                if (parentFragment != null) {
-                    parentFragment.showDialog(new PremiumFeatureBottomSheet(parentFragment, PremiumPreviewFragment.PREMIUM_FEATURE_RICH_EDITOR, true));
-                }
-            }, resourcesProvider);
+        if (offerRichDraftConversion()) {
             return true;
         }
         if (isInScheduleMode()) {
@@ -12961,7 +12965,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             } else if (botButton != null && botButton.getVisibility() == VISIBLE || notifyButton != null && notifyButton.getVisibility() == VISIBLE || scheduledButton != null && scheduledButton.getTag() != null) {
                 layoutParams.rightMargin = twoButtonsMargin;
             } else {
-                layoutParams.rightMargin = dp(50);
+                layoutParams.rightMargin = oneButtonMargin;
             }
             if (suggestButtonVisible) {
                 layoutParams.rightMargin += dp(48);
@@ -19824,7 +19828,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 canvas.restore();
             }
             if (aiFxOn && openProgress < 1) aiFx.drawOver(canvas, backgroundRect, drawableColor, backgroundPaint.getColor()); // [AI-ALWAYS]
-            final float right, cy, h;
+            final float cy, h;
             if (newCounterPos) {
                 h = getCircleHeight() * openProgress;
                 cy = getMeasuredHeight() - circlePadY - dp(4) - h / 2f;

@@ -15479,6 +15479,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public int getMaxNameWidth() {
+        if (isWidePostsMediaProfileHeader()) {
+            return Math.max(dp(100), getWidePostsBubbleTargetRight(currentMessageObject) - dp(28));
+        }
         if (isCompactIn() && currentMessagesGroup == null) {
             // compact mode: the name's line spans the chat, whatever the size of the media under it
             return getCompactContentWidth();
@@ -17070,7 +17073,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         boolean viaGuestBot = messageObject.messageOwner.guestchat_via_from != null;
         if (!hasPsaHint && (needAuthorName || viaBot || viaGuestBot) && (currentPosition == null || currentPosition.minY == 0)) {
             drawNameLayout = true;
-            drawNameAvatar = !messageObject.isOutOwner() && ((isForum || isMonoForum) && isSideMenuEnabled || hasCompactNameAvatar()) && (currentPosition == null || (currentPosition.flags & MessageObject.POSITION_FLAG_TOP) != 0) && (isCompactIn() || !(messageObject.type == MessageObject.TYPE_ROUND_VIDEO || messageObject.type == MessageObject.TYPE_STICKER || messageObject.type == MessageObject.TYPE_ANIMATED_STICKER));
+            drawNameAvatar = !messageObject.isOutOwner()
+                    && ((isForum || isMonoForum) && isSideMenuEnabled
+                    || widePostsEmbeddedProfileAvatar && needAuthorName
+                    || hasCompactNameAvatar())
+                    && (currentPosition == null || (currentPosition.flags & MessageObject.POSITION_FLAG_TOP) != 0)
+                    && (!isForumMediaAvatarMessage(messageObject) || widePostsEmbeddedProfileAvatar || isCompactIn());
             nameWidth = getMaxNameWidth();
             if (nameWidth < 0) {
                 nameWidth = dp(100);
@@ -17099,8 +17107,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 adminString = null;
             } else if (isMegagroup && currentChat != null && messageObject.messageOwner.post_author != null && currentChat.id == -currentMessageObject.getFromChatId()) {
                 adminString = new SpannableStringBuilder(messageObject.messageOwner.post_author.replace("\n", ""));
-            } else if (isMegagroup && currentChat != null && currentMessageObject.isForwardedChannelPost()) {
-                adminString = new SpannableStringBuilder(getString(R.string.DiscussChannel));
+            } else if (isMegagroup && currentChat != null && (currentMessageObject.isForwardedChannelPost() || currentMessageObject.messageOwner.peer_id != null && currentMessageObject.messageOwner.peer_id.channel_id != 0 && !currentMessageObject.isOutOwner())) {
+                adminString = new SpannableStringBuilder().append(ChatUtils.getChannelIcon());
             } else if ((currentUser != null || currentChat != null) && !currentMessageObject.isOutOwner() && (isCompactIn() || !currentMessageObject.isAnyKindOfSticker() && currentMessageObject.type != MessageObject.TYPE_ROUND_VIDEO) && delegate != null) {
                 adminLabel = delegate.getAdminRank(currentUser != null ? currentUser.id : currentChat.id);
                 if (messageObject.messageOwner.from_rank != null) {
@@ -17235,8 +17243,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 nameLayout = new StaticLayout(nameStringFinal, Theme.chat_namePaint, availableHeaderWidth + dp(2), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
                 if (nameLayout.getLineCount() > 0) {
                     nameWidth = nameLayoutWidth = (int) Math.ceil(nameLayout.getLineWidth(0));
-                    if (!messageObject.isAnyKindOfSticker() || isCompactIn()) {
-                        // compact mode names stickers above them too, like any other message
+                    if (!messageObject.isAnyKindOfSticker() || widePostsEmbeddedProfileAvatar || isCompactIn()) {
                         namesOffset += getNameHeight();
                     }
                     nameOffsetX = nameLayout.getLineLeft(0);
@@ -20915,8 +20922,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
             int oldAlpha;
 
-            // compact mode names stickers on their own line above them, as any other message
-            if (currentMessageObject.shouldDrawWithoutBackground() && !isCompactIn()) {
+            if (currentMessageObject.shouldDrawWithoutBackground() && !isWidePostsMediaProfileHeader() && !isCompactIn()) {
                 Theme.chat_namePaint.setColor(getThemedColor(Theme.key_chat_stickerNameText));
                 if (currentMessageObject.isOutOwner()) {
                     nameX = dp(28);
@@ -21209,7 +21215,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
             if (adminLayout != null) {
                 int color;
-                if (currentMessageObject.shouldDrawWithoutBackground() && !isCompactIn()) {
+                if (currentMessageObject.shouldDrawWithoutBackground() && !isWidePostsMediaProfileHeader() && !isCompactIn()) {
                     color = getThemedColor(Theme.key_chat_stickerReplyNameText);
                 } else if (currentMessageObject.isOutOwner()) {
                     color = getThemedColor(isDrawSelectionBackground() ? Theme.key_chat_outAdminSelectedText : Theme.key_chat_outAdminText);
